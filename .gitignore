@@ -1,0 +1,18 @@
+# 运行时数据（配置、任务状态、加密后的 token）
+.data/
+
+# 构建产物
+*.exe
+*.exe~
+gout-serve*
+getout123*
+
+# Go 测试与覆盖率产物
+*.test
+*.out
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

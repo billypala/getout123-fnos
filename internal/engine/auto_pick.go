@@ -22,20 +22,35 @@ const (
 	AutoPickStateDone    = "done"
 )
 
+// hasTask 判断队列里是否已经有这个 fileId 的任务（**任何状态都算**）。
+// 与 existingLocked 的区别：那个是"同文件还在跑就不要重复入队"，
+// 这个是"队列里有过就不再建"——自动取回每天跑，不能给同一个文件反复建任务。
+func (e *Engine) hasTask(fileID int64) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, t := range e.tasks {
+		if t.FileID == fileID {
+			return true
+		}
+	}
+	return false
+}
+
 // autoPickMaxPages 列目录时最多翻多少页（防止超大目录把内存吃满）。
 const autoPickMaxPages = 20
 
 // AutoPickSummary 是一次自动取回的结果。
 type AutoPickSummary struct {
-	Total        int    `json:"total"`
-	FreeCount    int    `json:"freeCount"`
-	BlockedCount int    `json:"blockedCount"`
-	UnknownCount int    `json:"unknownCount"`
-	TasksCreated int    `json:"tasksCreated"`
-	Bytes        int64  `json:"bytes"`
-	StartedAt    string `json:"startedAt"`
-	FinishedAt   string `json:"finishedAt"`
-	Error        string `json:"error"`
+	Total           int    `json:"total"`
+	FreeCount       int    `json:"freeCount"`
+	BlockedCount    int    `json:"blockedCount"`
+	UnknownCount    int    `json:"unknownCount"`
+	TasksCreated    int    `json:"tasksCreated"`
+	SkippedExisting int    `json:"skippedExisting"` // 队列里已有同 fileId 的任务，未重复建
+	Bytes           int64  `json:"bytes"`
+	StartedAt       string `json:"startedAt"`
+	FinishedAt      string `json:"finishedAt"`
+	Error           string `json:"error"`
 }
 
 // AutoPickEnabled 返回（开关, 目标目录 parentId, 是否每天重复）。
@@ -146,6 +161,14 @@ func (e *Engine) RunAutoPick(ctx context.Context) AutoPickSummary {
 		if tc.IsIdleFreeTime && !tc.IsBlocked {
 			sum.FreeCount++
 			sum.Bytes += tc.ClientFileSize
+			// 队列里已经有这个 fileId（任何状态，含 failed/skipped）就不再重复建。
+			// 自动取回每天跑一次，上一轮失败的任务还在队列里，再建一条就会变成
+			// 「同一个文件两条任务」——用户看得见但没有任何意义，还占着并发。
+			// 想重下失败的，去任务页点那条任务的「重试」。
+			if e.hasTask(f.FileID) {
+				sum.SkippedExisting++
+				continue
+			}
 			tasks = append(tasks, NewTask{
 				FileID: f.FileID, ParentID: f.ParentID, Name: f.Name, Size: f.Size,
 				Etag: f.Etag, S3KeyFlag: f.S3KeyFlag, Type: f.Type, RelPath: f.Name,

@@ -38,7 +38,7 @@
   "autoPick": {"enabled": true, "parent": "0", "repeat": true, "state": "done",
                "last": "2026-12-13T02:03:41+08:00",
                "result": {"total": 28, "freeCount": 3, "blockedCount": 24, "unknownCount": 1,
-                          "tasksCreated": 3, "bytes": 22600000000,
+                          "tasksCreated": 3, "skippedExisting": 0, "bytes": 22600000000,
                           "startedAt": "2026-12-13T02:00:05+08:00",
                           "finishedAt": "2026-12-13T02:03:41+08:00", "error": ""}}
 }

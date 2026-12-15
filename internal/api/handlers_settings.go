@@ -117,9 +117,16 @@ type pathReq struct {
 	Path string `json:"path"`
 }
 
-// handleFSList 内置目录浏览器。path 为空返回磁盘根列表。
+// handleFSList 内置目录浏览器。path 为空返回「用户视角」第一层（存储空间入口）。
+//
+// fpk 模式下路径必须在 /vol<N>/... 内（审核要求：不能列出 /、/etc、/tmp 等宿主目录）；
+// 桌面版不受此限制，仍可浏览本地磁盘。
 func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Query().Get("path")
+	path, err := s.guardFSPath(r.URL.Query().Get("path"))
+	if err != nil {
+		writeErr(w, http.StatusForbidden, "BAD_PATH", err.Error(), "请从存储空间入口开始选择")
+		return
+	}
 	listing, err := disk.List(path)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "BAD_PATH", err.Error(), "返回上一级再选")

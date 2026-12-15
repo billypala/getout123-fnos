@@ -12,7 +12,7 @@
 
 ## 界面预览
 
-> 以下截图来自 v1.0.2 最终版本（深色主题，零 CDN、零框架、纯中文界面）。
+> 以下截图来自 v1.0.14 版本（深色主题，零 CDN、零框架、纯中文界面）。
 
 **概览** —— 闲时窗口状态、云盘文件数、当前任务与剩余时间一眼可见：
 
@@ -147,7 +147,7 @@ export GOPROXY=https://goproxy.cn,direct  # 国内拉依赖更快
 # 桌面版（自带前端，无需额外文件）
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
   go build -tags embedweb -trimpath \
-  -ldflags "-s -w -X main.version=1.0.2 -X main.build=release" \
+  -ldflags "-s -w -X main.version=1.0.14 -X main.build=release" \
   -o GetOut123.exe .
 
 # 飞牛 fpk

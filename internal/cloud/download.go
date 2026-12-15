@@ -75,6 +75,12 @@ func (c *Client) ResolveDirect(ctx context.Context, dlURL string) (string, error
 		req.Header.Set("user-agent", userAgent)
 		req.Header.Set("referer", WebOrigin+"/")
 		req.Header.Set("accept", "*/*")
+		// 有些 CDN 节点不带登录态就返回非标准的 210（既不是 3xx 也没有 Location），
+		// 两种常见认法都带上：Authorization 头，以及 123 网页端用的 sso-token Cookie。
+		if tok := c.Token(); tok != "" {
+			req.Header.Set("authorization", "Bearer "+tok)
+			req.Header.Set("cookie", "sso-token="+tok)
+		}
 
 		resp, err := c.noRedirect.Do(req)
 		if err != nil {
@@ -82,24 +88,39 @@ func (c *Client) ResolveDirect(ctx context.Context, dlURL string) (string, error
 		}
 		loc := resp.Header.Get("Location")
 		code := resp.StatusCode
-		// 只要 Location，正文一律丢弃，避免在这里就把整个文件拉下来。
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		// 只保留少量正文用于诊断非预期的状态码；正常情况下丢弃，避免把整个文件拉下来。
+		// 审核/工单里出现过「解析下载地址返回 HTTP 210」，而 210 不是标准码，
+		// 必须记下 123 实际返回了什么，才能判断是「非标准跳转」还是「业务提示」。
+		peek, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 
-		switch {
-		case code >= 300 && code < 400 && loc != "":
+		// 带有效 Location 就跟随，不限定 3xx：部分 CDN 用 2xx/非标准码 + Location 做跳转。
+		if loc != "" && (strings.HasPrefix(loc, "http://") || strings.HasPrefix(loc, "https://") || strings.HasPrefix(loc, "/")) {
 			next, err := resolveRef(cur, loc)
 			if err != nil {
 				return "", &Error{Kind: KindUpstream, Msg: "重定向地址不合法：" + err.Error()}
 			}
+			c.log("下载地址解析：HTTP %d 带 Location，跟随到 %s", code, maskURL(next))
 			cur = next
 			continue
+		}
+
+		switch {
 		case code == http.StatusOK || code == http.StatusPartialContent:
 			return cur, nil
 		case code == http.StatusForbidden || code == http.StatusUnauthorized:
 			return "", &Error{Kind: KindUpstream, HTTPStatus: code, Msg: "CDN 拒绝访问，可能需要重新登录"}
 		default:
-			return "", &Error{Kind: KindUpstream, HTTPStatus: code, Msg: fmt.Sprintf("解析下载地址返回 HTTP %d", code)}
+			// 诊断日志：记录状态码、Content-Type、正文片段（可能含 123 的业务提示）。
+			c.log("下载地址解析异常：HTTP %d content-type=%s location=%q body=%q",
+				code, resp.Header.Get("Content-Type"), loc, string(clip(peek, 512)))
+			msg := fmt.Sprintf("解析下载地址返回 HTTP %d", code)
+			// 把 123 返回的正文摘要带进错误信息：界面上直接能看到它说了什么，
+			// 不用再去翻日志（比如 210 的正文里往往就是真正的原因）。
+			if hint := strings.TrimSpace(string(clip(peek, 200))); hint != "" {
+				msg += "：" + hint
+			}
+			return "", &Error{Kind: KindUpstream, HTTPStatus: code, Msg: msg}
 		}
 	}
 	return "", &Error{Kind: KindUpstream, Msg: "下载地址重定向次数过多"}
@@ -191,4 +212,24 @@ func resolveRef(base, ref string) (string, error) {
 		return "", err
 	}
 	return b.ResolveReference(r).String(), nil
+}
+
+// clip 截断正文到 n 字节，避免把整个文件写进日志。
+func clip(b []byte, n int) []byte {
+	if len(b) <= n {
+		return b
+	}
+	return b[:n]
+}
+
+// maskURL 日志里只留 scheme+host，去掉签名的 query（里面有 token/sign，不能落日志）。
+func maskURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<invalid-url>"
+	}
+	if u.Scheme == "" || u.Host == "" {
+		return "<relative-url>"
+	}
+	return u.Scheme + "://" + u.Host + u.Path
 }

@@ -241,3 +241,40 @@ func TestAutoPickNeedsWritableDest(t *testing.T) {
 		t.Errorf("建任务数 = %d，期望 2（落盘目录可写时）", sum.TasksCreated)
 	}
 }
+
+// 队列里已经有这个 fileId 的任务（哪怕已经失败）时，自动取回不能重复建。
+// 真机反馈：同一个文件生成了两条取回任务 —— 就是每天重复执行时把失败的又建了一遍。
+func TestAutoPickSkipsExistingTasks(t *testing.T) {
+	m := newAutoPickMock(t, nil)
+	en, st := newAutoPickEngine(t, m, true)
+	dest := filepath.Join(t.TempDir(), "dl")
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.PatchSettings(func(s *store.Settings) { s.DestPath = dest })
+
+	en.SetAutoPick(true, "0", false)
+	sum1 := en.RunAutoPick(context.Background())
+	if sum1.TasksCreated != 2 {
+		t.Fatalf("第一次应建 2 条，实际 %d", sum1.TasksCreated)
+	}
+
+	// 模拟上一轮全失败（真机就是失败后留在队列里）
+	en.mu.Lock()
+	for _, tk := range en.tasks {
+		tk.Status = store.StatusFailed
+	}
+	en.mu.Unlock()
+
+	sum2 := en.RunAutoPick(context.Background())
+	if sum2.TasksCreated != 0 {
+		t.Fatalf("第二次不该再建任务，实际建了 %d 条", sum2.TasksCreated)
+	}
+	if sum2.SkippedExisting != 2 {
+		t.Fatalf("应记 skippedExisting=2，实际 %d", sum2.SkippedExisting)
+	}
+	view, _ := en.List("all")
+	if len(view) != 2 {
+		t.Fatalf("队列里应该仍是 2 条，实际 %d 条", len(view))
+	}
+}

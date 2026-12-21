@@ -4,7 +4,7 @@
 > 自动把**你自己上传的私人文件**取回到本机 / NAS，不限速、不限量、不扣下载流量。
 > 其余时段自动挂起，**绝不偷跑**。
 
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20fnOS-green.svg)](.)
 [![go](https://img.shields.io/badge/go-1.22%2B-00ADD8E.svg)](https://go.dev)
 
@@ -184,4 +184,4 @@ cd fpk-build && ../tools/fnpack-1.3.4.exe build --directory apps/getout123
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+MITNC-1.0（MIT + NO CLAUDE），见 [LICENSE](LICENSE)。
